@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MD Server</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#4a7fc1">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MD Server">
+  <style>
+    :root {
+      --bg: #f8f8f8; --surface: #fff; --fg: #1a1a1a; --muted: #666;
+      --border: #e0e0e0; --accent: #4a7fc1; --danger: #d94f4f;
+      --radius: 8px; --shadow: 0 2px 8px rgba(0,0,0,.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #111; --surface: #1e1e1e; --fg: #e8e8e8; --muted: #888;
+        --border: #333; --accent: #6b9fd4; --shadow: 0 2px 8px rgba(0,0,0,.4); }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; min-height: 100vh; }
+    header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    header h1 { font-size: 1.2em; font-weight: 700; flex: 0 0 auto; }
+    header h1 span { color: var(--accent); }
+    .search-wrap { flex: 1; min-width: 200px; }
+    .search-wrap input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font-size: 0.95em; outline: none; }
+    .search-wrap input:focus { border-color: var(--accent); }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn { padding: 8px 16px; border-radius: var(--radius); border: none; cursor: pointer; font-size: 0.9em; font-weight: 500; transition: opacity .15s; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { opacity: .85; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--fg); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 0.82em; }
+    main { padding: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px; }
+    .card-title { font-size: 1em; font-weight: 600; word-break: break-word; }
+    .card-meta { font-size: 0.8em; color: var(--muted); }
+    .card-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+    .empty { text-align: center; color: var(--muted); padding: 60px 20px; font-size: 1.1em; }
+    .toast { position: fixed; bottom: 24px; right: 24px; background: #222; color: #fff; padding: 12px 20px; border-radius: var(--radius); font-size: 0.9em; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 999; }
+    .toast.show { opacity: 1; }
+    @media (max-width: 600px) { header { padding: 12px 16px; } main { padding: 16px; } .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>MD <span>Server</span></h1>
+  <div class="search-wrap">
+    <input type="text" id="search" placeholder="Поиск по названию..." oninput="handleSearch(this.value)">
+  </div>
+  <div class="header-actions">
+    <button class="btn btn-ghost" onclick="triggerUpload()">↑ Загрузить .md</button>
+    <button class="btn btn-primary" onclick="newFile()">+ Новый файл</button>
+  </div>
+</header>
+<input type="file" id="fileInput" accept=".md" style="display:none" onchange="uploadFile(this)">
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" style="display:none">Нет файлов. Загрузите или создайте первый.</div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+  let allFiles = [];
+
+  async function loadFiles(search = '') {
+    const url = search ? `/api/files?search=${encodeURIComponent(search)}` : '/api/files';
+    const res = await fetch(url);
+    allFiles = await res.json();
+    renderFiles(allFiles);
+  }
+
+  function renderFiles(files) {
+    const grid = document.getElementById('grid');
+    const empty = document.getElementById('empty');
+    if (!files.length) { grid.innerHTML = ''; empty.style.display = ''; return; }
+    empty.style.display = 'none';
+    grid.innerHTML = files.map(f => {
+      const date = new Date(f.updated_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+      return `<div class="card" id="card-${f.id}">
+        <div class="card-title">${esc(f.title)}</div>
+        <div class="card-meta">Обновлено: ${date}</div>
+        <div class="card-actions">
+          <a class="btn btn-ghost btn-sm" href="/reader.html?id=${f.id}">Читать</a>
+          <a class="btn btn-ghost btn-sm" href="/editor.html?id=${f.id}">Редактировать</a>
+          <button class="btn btn-ghost btn-sm" onclick="copyLink('${f.slug}')">🔗 Ссылка</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteFile('${f.id}')">Удалить</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  let searchTimer;
+  function handleSearch(val) {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadFiles(val), 300);
+  }
+
+  function triggerUpload() { document.getElementById('fileInput').click(); }
+
+  async function uploadFile(input) {
+    const file = input.files[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch('/api/files', { method: 'POST', body: form });
+    if (res.ok) { showToast('Файл загружен'); loadFiles(); }
+    else showToast('Ошибка загрузки');
+    input.value = '';
+  }
+
+  async function newFile() {
+    const title = prompt('Название нового файла:', 'Новый файл');
+    if (!title) return;
+    const form = new FormData();
+    form.append('title', title);
+    form.append('content', `# ${title}\n\n`);
+    const res = await fetch('/api/files', { method: 'POST', body: form });
+    if (res.ok) {
+      const f = await res.json();
+      window.location.href = `/editor.html?id=${f.id}`;
+    } else showToast('Ошибка создания');
+  }
+
+  async function deleteFile(id) {
+    if (!confirm('Удалить файл?')) return;
+    const res = await fetch(`/api/files/${id}`, { method: 'DELETE' });
+    if (res.ok) { showToast('Удалено'); loadFiles(); }
+    else showToast('Ошибка удаления');
+  }
+
+  function copyLink(slug) {
+    const url = `${location.origin}/public/${slug}`;
+    navigator.clipboard.writeText(url).then(() => showToast('Ссылка скопирована'));
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  loadFiles();
+</script>
+</body>
+</html>

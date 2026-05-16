@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Редактор — MD Server</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#4a7fc1">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MD Server">
+  <style>
+    :root {
+      --bg: #f8f8f8; --surface: #fff; --fg: #1a1a1a; --muted: #666;
+      --border: #e0e0e0; --accent: #4a7fc1; --radius: 8px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #111; --surface: #1e1e1e; --fg: #e8e8e8; --muted: #888; --border: #333; --accent: #6b9fd4; }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .topbar a { color: var(--muted); text-decoration: none; font-size: 0.9em; }
+    .topbar a:hover { color: var(--accent); }
+    #titleInput { flex: 1; min-width: 180px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font-size: 1em; font-weight: 600; outline: none; }
+    #titleInput:focus { border-color: var(--accent); }
+    .btn { padding: 7px 14px; border-radius: var(--radius); border: none; cursor: pointer; font-size: 0.88em; font-weight: 500; transition: opacity .15s; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+    .btn:hover { opacity: .85; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--fg); }
+    .saved-indicator { font-size: 0.8em; color: var(--muted); min-width: 80px; }
+    .toolbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 6px 16px; display: flex; gap: 4px; flex-wrap: wrap; }
+    .toolbar button { padding: 4px 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; font-size: 0.85em; font-family: monospace; }
+    .toolbar button:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .editor-area { flex: 1; display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+    .pane { display: flex; flex-direction: column; overflow: hidden; }
+    .pane-label { padding: 6px 16px; font-size: 0.78em; color: var(--muted); background: var(--bg); border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+    #editor { flex: 1; padding: 20px; font-family: 'Fira Code', 'Consolas', monospace; font-size: 14px; line-height: 1.6; border: none; outline: none; resize: none; background: var(--surface); color: var(--fg); border-right: 1px solid var(--border); tab-size: 2; }
+    #preview { flex: 1; padding: 24px; overflow-y: auto; background: var(--bg); font-family: Georgia, serif; font-size: 16px; line-height: 1.7; }
+    #preview h1,#preview h2,#preview h3,#preview h4 { margin: 1.2em 0 0.4em; font-family: system-ui; }
+    #preview p { margin: 0.7em 0; }
+    #preview a { color: var(--accent); }
+    #preview code { font-family: monospace; background: var(--border); padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
+    #preview pre { background: #2a2a2a; color: #e8e8e8; padding: 14px; border-radius: 6px; overflow-x: auto; margin: 1em 0; }
+    #preview pre code { background: none; padding: 0; color: inherit; }
+    #preview blockquote { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--muted); margin: 1em 0; }
+    #preview table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: 0.9em; }
+    #preview th,#preview td { border: 1px solid var(--border); padding: 6px 12px; }
+    #preview th { background: var(--surface); }
+    #preview ul,#preview ol { margin: 0.7em 0 0.7em 1.5em; }
+    #preview img { max-width: 100%; }
+
+    /* Мобильные вкладки */
+    .tab-bar { display: none; background: var(--surface); border-bottom: 1px solid var(--border); }
+    .tab-bar button { flex: 1; padding: 10px; border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 0.9em; border-bottom: 2px solid transparent; }
+    .tab-bar button.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .toast { position: fixed; bottom: 24px; right: 24px; background: #222; color: #fff; padding: 10px 18px; border-radius: var(--radius); font-size: 0.88em; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 999; }
+    .toast.show { opacity: 1; }
+
+    @media (max-width: 700px) {
+      .editor-area { grid-template-columns: 1fr; }
+      .tab-bar { display: flex; }
+      .pane-label { display: none; }
+      .pane { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+      .editor-area { position: relative; }
+      .pane.hidden { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="topbar">
+  <a href="/">← Файлы</a>
+  <input type="text" id="titleInput" placeholder="Название файла">
+  <span class="saved-indicator" id="savedIndicator"></span>
+  <button class="btn btn-ghost" onclick="openReader()">Читать</button>
+  <button class="btn btn-primary" onclick="saveFile()">Сохранить</button>
+</div>
+<div class="toolbar">
+  <button onclick="wrap('**','**')" title="Жирный">B</button>
+  <button onclick="wrap('*','*')" title="Курсив"><em>I</em></button>
+  <button onclick="insertLine('## ')" title="Заголовок">H2</button>
+  <button onclick="insertLine('### ')" title="Заголовок 3">H3</button>
+  <button onclick="insertLine('- ')" title="Список">— List</button>
+  <button onclick="insertLine('1. ')" title="Нумерованный список">1.</button>
+  <button onclick="insertLink()" title="Ссылка">🔗</button>
+  <button onclick="wrap('`','`')" title="Код">`code`</button>
+  <button onclick="insertCodeBlock()" title="Блок кода">```</button>
+  <button onclick="insertLine('> ')" title="Цитата">" "</button>
+  <button onclick="insertLine('---')" title="Разделитель">—</button>
+</div>
+<div class="tab-bar">
+  <button class="active" onclick="switchTab('edit')">Редактор</button>
+  <button onclick="switchTab('preview')">Превью</button>
+</div>
+<div class="editor-area">
+  <div class="pane" id="editPane">
+    <div class="pane-label">Markdown</div>
+    <textarea id="editor" spellcheck="false" placeholder="# Начните писать..."></textarea>
+  </div>
+  <div class="pane" id="previewPane">
+    <div class="pane-label">Превью</div>
+    <div id="preview"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const fileId = params.get('id');
+  let autoSaveTimer, debounceTimer;
+
+  const editor = document.getElementById('editor');
+  const preview = document.getElementById('preview');
+  const titleInput = document.getElementById('titleInput');
+  const savedIndicator = document.getElementById('savedIndicator');
+
+  async function init() {
+    if (fileId) {
+      const res = await fetch(`/api/files/${fileId}`);
+      if (res.ok) {
+        const f = await res.json();
+        titleInput.value = f.title;
+        editor.value = f.content || '';
+        updatePreview();
+      }
+    }
+    editor.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(updatePreview, 300);
+      savedIndicator.textContent = '';
+    });
+    autoSaveTimer = setInterval(autoSave, 30000);
+  }
+
+  function updatePreview() {
+    preview.innerHTML = marked.parse(editor.value);
+  }
+
+  async function saveFile() {
+    const content = editor.value;
+    const title = titleInput.value || 'Без названия';
+    let res;
+    if (fileId) {
+      res = await fetch(`/api/files/${fileId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, title })
+      });
+    } else {
+      const form = new FormData();
+      form.append('title', title);
+      form.append('content', content);
+      res = await fetch('/api/files', { method: 'POST', body: form });
+      if (res.ok) {
+        const f = await res.json();
+        history.replaceState(null, '', `/editor.html?id=${f.id}`);
+      }
+    }
+    if (res.ok) {
+      savedIndicator.textContent = '✓ Сохранено';
+      showToast('Сохранено');
+      setTimeout(() => savedIndicator.textContent = '', 3000);
+    } else showToast('Ошибка сохранения');
+  }
+
+  async function autoSave() {
+    if (!fileId && !editor.value.trim()) return;
+    await saveFile();
+  }
+
+  function openReader() {
+    if (fileId) window.open(`/reader.html?id=${fileId}`, '_blank');
+    else showToast('Сначала сохраните файл');
+  }
+
+  function wrap(before, after) {
+    const start = editor.selectionStart, end = editor.selectionEnd;
+    const sel = editor.value.substring(start, end);
+    const replacement = before + (sel || 'текст') + after;
+    editor.setRangeText(replacement, start, end, 'select');
+    editor.focus();
+    updatePreview();
+  }
+
+  function insertLine(prefix) {
+    const start = editor.selectionStart;
+    const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+    editor.setRangeText(prefix, lineStart, lineStart, 'end');
+    editor.focus();
+    updatePreview();
+  }
+
+  function insertLink() {
+    const url = prompt('URL ссылки:', 'https://');
+    if (!url) return;
+    const start = editor.selectionStart, end = editor.selectionEnd;
+    const sel = editor.value.substring(start, end) || 'текст ссылки';
+    editor.setRangeText(`[${sel}](${url})`, start, end, 'end');
+    editor.focus();
+    updatePreview();
+  }
+
+  function insertCodeBlock() {
+    const start = editor.selectionStart, end = editor.selectionEnd;
+    const sel = editor.value.substring(start, end);
+    editor.setRangeText(`\`\`\`\n${sel || 'код'}\n\`\`\``, start, end, 'end');
+    editor.focus();
+    updatePreview();
+  }
+
+  function switchTab(tab) {
+    const tabs = document.querySelectorAll('.tab-bar button');
+    if (tab === 'edit') {
+      document.getElementById('editPane').classList.remove('hidden');
+      document.getElementById('previewPane').classList.add('hidden');
+      tabs[0].classList.add('active'); tabs[1].classList.remove('active');
+    } else {
+      document.getElementById('editPane').classList.add('hidden');
+      document.getElementById('previewPane').classList.remove('hidden');
+      tabs[0].classList.remove('active'); tabs[1].classList.add('active');
+      updatePreview();
+    }
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  init();
+</script>
+</body>
+</html>

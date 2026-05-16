@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="100" fill="#4a7fc1"/>
+  <text x="256" y="200" font-family="Georgia, serif" font-size="160" font-weight="700" fill="white" text-anchor="middle" dominant-baseline="middle">M</text>
+  <text x="256" y="360" font-family="Georgia, serif" font-size="120" font-weight="400" fill="rgba(255,255,255,0.85)" text-anchor="middle" dominant-baseline="middle">markdown</text>
+</svg>
